@@ -1,0 +1,410 @@
+ <!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Task Flow</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="/_sdk/data_sdk.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { font-family: 'Space Grotesk', sans-serif; }
+    .task-card { cursor: grab; transition: all 0.2s ease; }
+    .task-card:active { cursor: grabbing; }
+    .task-card.dragging { opacity: 0.5; transform: rotate(3deg); }
+    .column.drag-over { background: rgba(99, 102, 241, 0.1); }
+    .priority-high { border-left: 4px solid #ef4444; }
+    .priority-medium { border-left: 4px solid #f59e0b; }
+    .priority-low { border-left: 4px solid #22c55e; }
+    @keyframes slideIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+    .task-card { animation: slideIn 0.3s ease; }
+    .progress-bar { transition: width 0.5s ease; }
+  </style>
+</head>
+<body class="h-full">
+  <div id="app-container" class="h-full overflow-auto" style="background: linear-gradient(135deg, #1e1b4b 0%, #312e81 50%, #1e1b4b 100%);">
+    <div class="max-w-7xl mx-auto p-6">
+      <!-- Header -->
+      <header class="mb-8">
+        <div class="flex items-center justify-between flex-wrap gap-4">
+          <div>
+            <h1 id="app-title" class="text-3xl font-bold text-white mb-2">Task Flow</h1>
+            <p class="text-indigo-300">Organize your work, boost your productivity</p>
+          </div>
+          <div class="flex items-center gap-4">
+            <div class="bg-indigo-900/50 rounded-xl p-4 backdrop-blur">
+              <div class="text-sm text-indigo-300 mb-1">Overall Progress</div>
+              <div class="flex items-center gap-3">
+                <div class="w-32 h-3 bg-indigo-950 rounded-full overflow-hidden">
+                  <div id="progress-bar" class="progress-bar h-full bg-gradient-to-r from-emerald-400 to-emerald-500 rounded-full" style="width: 0%"></div>
+                </div>
+                <span id="progress-text" class="text-white font-semibold">0%</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Add Task Form -->
+      <div class="bg-indigo-900/30 backdrop-blur rounded-2xl p-6 mb-8 border border-indigo-700/30">
+        <h2 class="text-lg font-semibold text-white mb-4">✨ Create New Task</h2>
+        <form id="task-form" class="flex flex-wrap gap-4">
+          <input type="text" id="task-input" placeholder="What needs to be done?" 
+            class="flex-1 min-w-[200px] px-4 py-3 bg-indigo-950/50 border border-indigo-600/30 rounded-xl text-white placeholder-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+          <select id="category-select" class="px-4 py-3 bg-indigo-950/50 border border-indigo-600/30 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="work">💼 Work</option>
+            <option value="personal">🏠 Personal</option>
+            <option value="learning">📚 Learning</option>
+            <option value="health">💪 Health</option>
+          </select>
+          <select id="priority-select" class="px-4 py-3 bg-indigo-950/50 border border-indigo-600/30 rounded-xl text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="high">🔴 High</option>
+            <option value="medium">🟡 Medium</option>
+            <option value="low">🟢 Low</option>
+          </select>
+          <button type="submit" id="add-btn" class="px-6 py-3 bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white font-semibold rounded-xl transition-all">
+            Add Task
+          </button>
+        </form>
+        <div id="limit-warning" class="hidden mt-3 text-amber-400 text-sm">⚠️ Maximum 999 tasks reached. Please delete some tasks.</div>
+      </div>
+
+      <!-- Kanban Board -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+        <!-- To Do Column -->
+        <div class="column bg-indigo-900/20 backdrop-blur rounded-2xl p-4 border border-indigo-700/30 min-h-[400px]" data-status="todo">
+          <div class="flex items-center justify-between mb-4">
+            <h3 id="todo-title" class="text-lg font-semibold text-white flex items-center gap-2">
+              <span class="w-3 h-3 bg-slate-400 rounded-full"></span>
+              To Do
+            </h3>
+            <span id="todo-count" class="bg-slate-500/30 text-slate-300 px-3 py-1 rounded-full text-sm">0</span>
+          </div>
+          <div id="todo-tasks" class="space-y-3 min-h-[100px]"></div>
+        </div>
+
+        <!-- In Progress Column -->
+        <div class="column bg-indigo-900/20 backdrop-blur rounded-2xl p-4 border border-indigo-700/30 min-h-[400px]" data-status="progress">
+          <div class="flex items-center justify-between mb-4">
+            <h3 id="progress-title" class="text-lg font-semibold text-white flex items-center gap-2">
+              <span class="w-3 h-3 bg-amber-400 rounded-full"></span>
+              In Progress
+            </h3>
+            <span id="progress-count" class="bg-amber-500/30 text-amber-300 px-3 py-1 rounded-full text-sm">0</span>
+          </div>
+          <div id="progress-tasks" class="space-y-3 min-h-[100px]"></div>
+        </div>
+
+        <!-- Done Column -->
+        <div class="column bg-indigo-900/20 backdrop-blur rounded-2xl p-4 border border-indigo-700/30 min-h-[400px]" data-status="done">
+          <div class="flex items-center justify-between mb-4">
+            <h3 id="done-title" class="text-lg font-semibold text-white flex items-center gap-2">
+              <span class="w-3 h-3 bg-emerald-400 rounded-full"></span>
+              Done
+            </h3>
+            <span id="done-count" class="bg-emerald-500/30 text-emerald-300 px-3 py-1 rounded-full text-sm">0</span>
+          </div>
+          <div id="done-tasks" class="space-y-3 min-h-[100px]"></div>
+        </div>
+      </div>
+
+      <!-- Stats -->
+      <div class="mt-8 grid grid-cols-2 md:grid-cols-4 gap-4">
+        <div class="bg-indigo-900/30 backdrop-blur rounded-xl p-4 border border-indigo-700/30 text-center">
+          <div class="text-2xl font-bold text-white" id="total-tasks">0</div>
+          <div class="text-indigo-300 text-sm">Total Tasks</div>
+        </div>
+        <div class="bg-indigo-900/30 backdrop-blur rounded-xl p-4 border border-indigo-700/30 text-center">
+          <div class="text-2xl font-bold text-red-400" id="high-priority">0</div>
+          <div class="text-indigo-300 text-sm">High Priority</div>
+        </div>
+        <div class="bg-indigo-900/30 backdrop-blur rounded-xl p-4 border border-indigo-700/30 text-center">
+          <div class="text-2xl font-bold text-amber-400" id="in-progress-stat">0</div>
+          <div class="text-indigo-300 text-sm">In Progress</div>
+        </div>
+        <div class="bg-indigo-900/30 backdrop-blur rounded-xl p-4 border border-indigo-700/30 text-center">
+          <div class="text-2xl font-bold text-emerald-400" id="completed-stat">0</div>
+          <div class="text-indigo-300 text-sm">Completed</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const defaultConfig = {
+      app_title: 'Task Flow',
+      todo_column_title: 'To Do',
+      progress_column_title: 'In Progress',
+      done_column_title: 'Done',
+      background_color: '#1e1b4b',
+      surface_color: '#312e81',
+      text_color: '#ffffff',
+      primary_action_color: '#6366f1',
+      secondary_action_color: '#a78bfa'
+    };
+
+    let config = { ...defaultConfig };
+    let tasks = [];
+    let draggedTask = null;
+
+    const categoryEmojis = { work: '💼', personal: '🏠', learning: '📚', health: '💪' };
+
+    // Element SDK initialization
+    async function initElementSdk() {
+      if (window.elementSdk) {
+        window.elementSdk.init({
+          defaultConfig,
+          onConfigChange: async (newConfig) => {
+            config = { ...defaultConfig, ...newConfig };
+            applyConfig();
+          },
+          mapToCapabilities: (cfg) => ({
+            recolorables: [
+              { get: () => cfg.background_color || defaultConfig.background_color, set: (v) => { cfg.background_color = v; window.elementSdk.setConfig({ background_color: v }); }},
+              { get: () => cfg.surface_color || defaultConfig.surface_color, set: (v) => { cfg.surface_color = v; window.elementSdk.setConfig({ surface_color: v }); }},
+              { get: () => cfg.text_color || defaultConfig.text_color, set: (v) => { cfg.text_color = v; window.elementSdk.setConfig({ text_color: v }); }},
+              { get: () => cfg.primary_action_color || defaultConfig.primary_action_color, set: (v) => { cfg.primary_action_color = v; window.elementSdk.setConfig({ primary_action_color: v }); }},
+              { get: () => cfg.secondary_action_color || defaultConfig.secondary_action_color, set: (v) => { cfg.secondary_action_color = v; window.elementSdk.setConfig({ secondary_action_color: v }); }}
+            ],
+            borderables: [],
+            fontEditable: undefined,
+            fontSizeable: undefined
+          }),
+          mapToEditPanelValues: (cfg) => new Map([
+            ['app_title', cfg.app_title || defaultConfig.app_title],
+            ['todo_column_title', cfg.todo_column_title || defaultConfig.todo_column_title],
+            ['progress_column_title', cfg.progress_column_title || defaultConfig.progress_column_title],
+            ['done_column_title', cfg.done_column_title || defaultConfig.done_column_title]
+          ])
+        });
+      }
+    }
+
+    function applyConfig() {
+      const bgColor = config.background_color || defaultConfig.background_color;
+      const surfaceColor = config.surface_color || defaultConfig.surface_color;
+      const textColor = config.text_color || defaultConfig.text_color;
+      const primaryColor = config.primary_action_color || defaultConfig.primary_action_color;
+      const secondaryColor = config.secondary_action_color || defaultConfig.secondary_action_color;
+
+      document.getElementById('app-container').style.background = `linear-gradient(135deg, ${bgColor} 0%, ${surfaceColor} 50%, ${bgColor} 100%)`;
+      document.getElementById('app-title').textContent = config.app_title || defaultConfig.app_title;
+      document.getElementById('app-title').style.color = textColor;
+      document.getElementById('todo-title').childNodes[2].textContent = config.todo_column_title || defaultConfig.todo_column_title;
+      document.getElementById('progress-title').childNodes[2].textContent = config.progress_column_title || defaultConfig.progress_column_title;
+      document.getElementById('done-title').childNodes[2].textContent = config.done_column_title || defaultConfig.done_column_title;
+      
+      const addBtn = document.getElementById('add-btn');
+      addBtn.style.background = `linear-gradient(to right, ${primaryColor}, ${secondaryColor})`;
+    }
+
+    // Data SDK handler
+    const dataHandler = {
+      onDataChanged(data) {
+        tasks = data;
+        renderTasks();
+        updateStats();
+      }
+    };
+
+    function createTaskElement(task) {
+      const div = document.createElement('div');
+      div.className = `task-card bg-indigo-950/60 rounded-xl p-4 border border-indigo-600/20 priority-${task.priority}`;
+      div.draggable = true;
+      div.dataset.taskId = task.__backendId;
+      
+      const categoryEmoji = categoryEmojis[task.category] || '📌';
+      const priorityColors = { high: 'text-red-400', medium: 'text-amber-400', low: 'text-emerald-400' };
+      
+      div.innerHTML = `
+        <div class="flex items-start justify-between gap-2 mb-2">
+          <span class="text-white font-medium flex-1">${escapeHtml(task.title)}</span>
+          <button class="delete-btn text-indigo-400 hover:text-red-400 transition-colors text-lg" data-id="${task.__backendId}">×</button>
+        </div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <span class="text-xs bg-indigo-800/50 text-indigo-300 px-2 py-1 rounded-full">${categoryEmoji} ${task.category}</span>
+          <span class="text-xs ${priorityColors[task.priority]}">${task.priority}</span>
+        </div>
+      `;
+
+      // Drag events
+      div.addEventListener('dragstart', (e) => {
+        draggedTask = task;
+        div.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+      });
+
+      div.addEventListener('dragend', () => {
+        div.classList.remove('dragging');
+        draggedTask = null;
+        document.querySelectorAll('.column').forEach(col => col.classList.remove('drag-over'));
+      });
+
+      // Delete button
+      div.querySelector('.delete-btn').addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const btn = e.target;
+        if (btn.dataset.confirming) {
+          btn.disabled = true;
+          const result = await window.dataSdk.delete(task);
+          if (!result.isOk) {
+            btn.disabled = false;
+            btn.dataset.confirming = '';
+            btn.textContent = '×';
+          }
+        } else {
+          btn.dataset.confirming = 'true';
+          btn.textContent = '✓';
+          btn.classList.add('text-red-500');
+          setTimeout(() => {
+            if (btn.dataset.confirming) {
+              btn.dataset.confirming = '';
+              btn.textContent = '×';
+              btn.classList.remove('text-red-500');
+            }
+          }, 2000);
+        }
+      });
+
+      return div;
+    }
+
+    function renderTasks() {
+      const todoContainer = document.getElementById('todo-tasks');
+      const progressContainer = document.getElementById('progress-tasks');
+      const doneContainer = document.getElementById('done-tasks');
+
+      const existingTodo = new Map([...todoContainer.children].map(el => [el.dataset.taskId, el]));
+      const existingProgress = new Map([...progressContainer.children].map(el => [el.dataset.taskId, el]));
+      const existingDone = new Map([...doneContainer.children].map(el => [el.dataset.taskId, el]));
+
+      const todoTasks = tasks.filter(t => t.status === 'todo');
+      const progressTasks = tasks.filter(t => t.status === 'progress');
+      const doneTasks = tasks.filter(t => t.status === 'done');
+
+      renderColumn(todoContainer, todoTasks, existingTodo);
+      renderColumn(progressContainer, progressTasks, existingProgress);
+      renderColumn(doneContainer, doneTasks, existingDone);
+
+      document.getElementById('todo-count').textContent = todoTasks.length;
+      document.getElementById('progress-count').textContent = progressTasks.length;
+      document.getElementById('done-count').textContent = doneTasks.length;
+    }
+
+    function renderColumn(container, columnTasks, existingMap) {
+      columnTasks.forEach(task => {
+        if (existingMap.has(task.__backendId)) {
+          existingMap.delete(task.__backendId);
+        } else {
+          container.appendChild(createTaskElement(task));
+        }
+      });
+      existingMap.forEach(el => el.remove());
+    }
+
+    function updateStats() {
+      const total = tasks.length;
+      const done = tasks.filter(t => t.status === 'done').length;
+      const progress = total > 0 ? Math.round((done / total) * 100) : 0;
+
+      document.getElementById('progress-bar').style.width = `${progress}%`;
+      document.getElementById('progress-text').textContent = `${progress}%`;
+      document.getElementById('total-tasks').textContent = total;
+      document.getElementById('high-priority').textContent = tasks.filter(t => t.priority === 'high').length;
+      document.getElementById('in-progress-stat').textContent = tasks.filter(t => t.status === 'progress').length;
+      document.getElementById('completed-stat').textContent = done;
+
+      document.getElementById('limit-warning').classList.toggle('hidden', total < 999);
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // Setup drag and drop on columns
+    function setupDragDrop() {
+      document.querySelectorAll('.column').forEach(column => {
+        column.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          column.classList.add('drag-over');
+        });
+
+        column.addEventListener('dragleave', () => {
+          column.classList.remove('drag-over');
+        });
+
+        column.addEventListener('drop', async (e) => {
+          e.preventDefault();
+          column.classList.remove('drag-over');
+          
+          if (draggedTask) {
+            const newStatus = column.dataset.status;
+            if (draggedTask.status !== newStatus) {
+              const updatedTask = { ...draggedTask, status: newStatus };
+              await window.dataSdk.update(updatedTask);
+            }
+          }
+        });
+      });
+    }
+
+    // Form submission
+    document.getElementById('task-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      
+      if (tasks.length >= 999) {
+        document.getElementById('limit-warning').classList.remove('hidden');
+        return;
+      }
+
+      const titleInput = document.getElementById('task-input');
+      const categorySelect = document.getElementById('category-select');
+      const prioritySelect = document.getElementById('priority-select');
+      const addBtn = document.getElementById('add-btn');
+
+      const title = titleInput.value.trim();
+      if (!title) return;
+
+      addBtn.disabled = true;
+      addBtn.textContent = 'Adding...';
+
+      const newTask = {
+        id: Date.now().toString(),
+        title,
+        category: categorySelect.value,
+        status: 'todo',
+        priority: prioritySelect.value,
+        createdAt: new Date().toISOString()
+      };
+
+      const result = await window.dataSdk.create(newTask);
+      
+      addBtn.disabled = false;
+      addBtn.textContent = 'Add Task';
+
+      if (result.isOk) {
+        titleInput.value = '';
+      }
+    });
+
+    // Initialize
+    async function init() {
+      await initElementSdk();
+      applyConfig();
+      setupDragDrop();
+      
+      if (window.dataSdk) {
+        const result = await window.dataSdk.init(dataHandler);
+        if (!result.isOk) {
+          console.error('Failed to initialize data SDK');
+        }
+      }
+    }
+
+    init();
+  </script>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9cef5419c26973a8',t:'MTc3MTI2ODg1My4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
